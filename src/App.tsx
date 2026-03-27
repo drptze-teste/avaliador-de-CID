@@ -13,14 +13,18 @@ import {
   X,
   TrendingUp,
   AlertTriangle,
-  Calendar
+  Calendar,
+  Sparkles,
+  ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   BarChart, Bar, PieChart, Pie, Cell, Legend 
 } from 'recharts';
-import { MOCK_ATTESTATIONS, MOCK_ALERTS, MOCK_ACTIONS, MOCK_CIDS } from './mockData';
+import { GoogleGenAI } from "@google/genai";
+import { MOCK_ATTESTATIONS, MOCK_ALERTS, MOCK_ACTIONS, MOCK_CIDS, MOCK_COMPANY } from './mockData';
+import { CompanyData } from './types';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -173,10 +177,34 @@ const Dashboard = () => {
 
 const ImportData = () => {
   const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      alert(`Arquivo "${file.name}" selecionado com sucesso! (Simulação de processamento)`);
+    }
+  };
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      <div className="bg-white p-8 rounded-2xl border-2 border-dashed border-slate-200 flex flex-col items-center justify-center space-y-4 transition-colors hover:border-benesse-green">
+      <div 
+        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={(e) => { e.preventDefault(); setIsDragging(false); alert('Arquivo solto com sucesso!'); }}
+        className={cn(
+          "bg-white p-8 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center space-y-4 transition-colors cursor-pointer",
+          isDragging ? "border-benesse-green bg-emerald-50" : "border-slate-200 hover:border-benesse-green"
+        )}
+        onClick={() => fileInputRef.current?.click()}
+      >
+        <input 
+          type="file" 
+          ref={fileInputRef} 
+          className="hidden" 
+          onChange={handleFileSelect}
+          accept=".csv,.xlsx,.xls"
+        />
         <div className="p-4 bg-emerald-50 rounded-full">
           <FileUp className="w-10 h-10 text-benesse-green" />
         </div>
@@ -184,7 +212,10 @@ const ImportData = () => {
           <h3 className="text-lg font-bold text-slate-800">Upload de Planilha de Atestados</h3>
           <p className="text-slate-500 text-sm">Arraste seu arquivo .csv ou .xlsx aqui ou clique para selecionar</p>
         </div>
-        <button className="px-6 py-2 bg-benesse-green text-white rounded-lg font-medium hover:bg-opacity-90 transition-all">
+        <button 
+          onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+          className="px-6 py-2 bg-benesse-green text-white rounded-lg font-medium hover:bg-opacity-90 transition-all"
+        >
           Selecionar Arquivo
         </button>
       </div>
@@ -461,19 +492,243 @@ const CIDAnalysis = () => {
   );
 };
 
+const CompanySettings = ({ companyData, setCompanyData }: { companyData: CompanyData, setCompanyData: (data: CompanyData) => void }) => {
+  const [formData, setFormData] = useState(companyData);
+
+  const handleSave = () => {
+    setCompanyData(formData);
+    alert('Dados da empresa salvos com sucesso!');
+  };
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl mx-auto bg-white p-8 rounded-2xl border border-slate-100 shadow-sm">
+      <div className="flex items-center space-x-3 mb-8">
+        <div className="p-3 bg-emerald-50 rounded-xl">
+          <Settings className="w-6 h-6 text-benesse-green" />
+        </div>
+        <h2 className="text-2xl font-bold text-slate-800">Configurações da Empresa</h2>
+      </div>
+
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 gap-6">
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-slate-700 flex items-center">
+              Nome da Empresa
+              <InfoIcon text="Nome que aparecerá nos relatórios personalizados." />
+            </label>
+            <input 
+              type="text" 
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              className="w-full px-4 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-benesse-green/20 focus:border-benesse-green"
+              placeholder="Ex: Benesse Gestão Esportiva"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-slate-700">CNPJ</label>
+              <input 
+                type="text" 
+                value={formData.cnpj}
+                onChange={(e) => setFormData({ ...formData, cnpj: e.target.value })}
+                className="w-full px-4 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-benesse-green/20 focus:border-benesse-green"
+                placeholder="00.000.000/0000-00"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-slate-700">Segmento</label>
+              <input 
+                type="text" 
+                value={formData.segment}
+                onChange={(e) => setFormData({ ...formData, segment: e.target.value })}
+                className="w-full px-4 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-benesse-green/20 focus:border-benesse-green"
+                placeholder="Ex: Indústria"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-slate-700">Total de Colaboradores</label>
+            <input 
+              type="number" 
+              value={formData.totalEmployees}
+              onChange={(e) => setFormData({ ...formData, totalEmployees: parseInt(e.target.value) || 0 })}
+              className="w-full px-4 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-benesse-green/20 focus:border-benesse-green"
+            />
+          </div>
+        </div>
+
+        <div className="pt-6 border-t border-slate-100">
+          <button 
+            onClick={handleSave}
+            className="w-full py-3 bg-benesse-green text-white rounded-xl font-bold hover:bg-opacity-90 transition-all shadow-lg shadow-emerald-100"
+          >
+            Salvar Alterações
+          </button>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
+
+const AIReports = ({ companyData, apiKey, setApiKey }: { companyData: CompanyData, apiKey: string, setApiKey: (key: string) => void }) => {
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [report, setReport] = useState<string | null>(null);
+
+  const generateReport = async () => {
+    if (!apiKey) {
+      alert('Por favor, insira uma chave de API do Gemini para gerar a análise.');
+      return;
+    }
+
+    setIsAnalyzing(true);
+    try {
+      const genAI = new GoogleGenAI({ apiKey });
+      
+      const prompt = `
+        Atue como um consultor de saúde ocupacional da Benesse Gestão Esportiva.
+        Gere um relatório executivo para a empresa: ${companyData.name}.
+        
+        Dados de Incidência CID:
+        - Lombalgia (M54.5): 15 casos
+        - Transtornos Ansiosos (F41): 12 casos
+        - Dores Articulares (K07.6): 8 casos
+        
+        Ações Preventivas Realizadas:
+        - Ginástica Laboral: 85% de adesão
+        - Quick Massage: 92% de adesão
+        - Blitz Postural: Realizada no setor de Produção
+        
+        Com base nesses dados, forneça:
+        1. Um resumo executivo das principais tendências.
+        2. Recomendações de ações preventivas específicas da Benesse (ex: intensificar ginástica laboral para lombalgia).
+        3. Destaque de riscos potenciais.
+        
+        Mantenha o tom profissional e focado em resultados preventivos.
+        O relatório deve ser personalizado para a empresa ${companyData.name}.
+      `;
+
+      const result = await genAI.models.generateContent({
+        model: "gemini-1.5-flash",
+        contents: prompt
+      });
+      setReport(result.text);
+    } catch (error) {
+      console.error('Erro na análise IA:', error);
+      alert('Erro ao gerar relatório. Verifique sua chave de API.');
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <div className="bg-white p-8 rounded-2xl border border-slate-100 shadow-sm">
+        <div className="flex items-center justify-between mb-8">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 bg-emerald-50 rounded-xl">
+              <Sparkles className="w-6 h-6 text-benesse-green" />
+            </div>
+            <div>
+              <h2 className="text-2xl font-bold text-slate-800">Relatórios Inteligentes (IA)</h2>
+              <p className="text-slate-500 text-sm">Análise preditiva e recomendações personalizadas para {companyData.name}</p>
+            </div>
+          </div>
+          <div className="flex items-center space-x-2">
+            <InfoIcon text="Powered by Gemini AI" />
+          </div>
+        </div>
+
+        {!apiKey && (
+          <div className="mb-8 p-4 bg-amber-50 border border-amber-100 rounded-xl flex items-start space-x-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5" />
+            <div className="flex-1">
+              <h4 className="text-sm font-bold text-amber-800">Chave de API Necessária</h4>
+              <p className="text-xs text-amber-700 mt-1 mb-3">
+                Para utilizar a inteligência artificial, você precisa de uma chave de API do Google Gemini.
+              </p>
+              <input 
+                type="password" 
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                className="w-full max-w-md px-3 py-2 text-sm rounded-lg border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                placeholder="Insira sua chave API aqui..."
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col items-center justify-center py-12 border-2 border-dashed border-slate-100 rounded-2xl bg-slate-50/50">
+          <div className="p-4 bg-white rounded-full shadow-sm mb-4">
+            <Activity className="w-8 h-8 text-benesse-green" />
+          </div>
+          <h3 className="text-lg font-bold text-slate-800 mb-2">Gerar Relatório de Tendências Mensal</h3>
+          <p className="text-slate-500 text-sm text-center max-w-md mb-8">
+            Nossa IA analisará todos os dados de CID, absenteísmo e ações preventivas do último mês para criar um relatório estratégico completo.
+          </p>
+          <button 
+            onClick={generateReport}
+            disabled={isAnalyzing}
+            className={cn(
+              "px-8 py-3 bg-benesse-green text-white rounded-xl font-bold transition-all shadow-lg shadow-emerald-100 flex items-center space-x-2",
+              isAnalyzing ? "opacity-50 cursor-not-allowed" : "hover:scale-105"
+            )}
+          >
+            {isAnalyzing ? (
+              <>
+                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <span>Analisando Dados...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-5 h-5" />
+                <span>Gerar Análise Agora</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {report && (
+        <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white p-8 rounded-2xl border border-slate-100 shadow-sm">
+          <div className="flex items-center justify-between mb-6 pb-6 border-b border-slate-100">
+            <h3 className="text-xl font-bold text-slate-800">Relatório de Saúde Preventiva - {companyData.name}</h3>
+            <button className="p-2 text-slate-400 hover:text-benesse-green transition-colors">
+              <FileUp className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="prose prose-slate max-w-none">
+            <div className="whitespace-pre-wrap text-slate-700 leading-relaxed">
+              {report}
+            </div>
+          </div>
+          <div className="mt-8 pt-8 border-t border-slate-100 flex justify-between items-center text-xs text-slate-400">
+            <span>Gerado em: {new Date().toLocaleDateString()}</span>
+            <span>Benesse Gestão Esportiva &copy; 2024</span>
+          </div>
+        </motion.div>
+      )}
+    </motion.div>
+  );
+};
+
 // --- Main Layout ---
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [companyData, setCompanyData] = useState<CompanyData>(MOCK_COMPANY);
+  const [apiKey, setApiKey] = useState(process.env.GEMINI_API_KEY || '');
 
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'import', label: 'Importação', icon: FileUp },
     { id: 'cid', label: 'Análise por CID', icon: Activity },
-    { id: 'actions', label: 'Ações Preventivas', icon: Calendar },
+    { id: 'actions', label: 'Ações Preventivas', icon: ShieldCheck },
     { id: 'alerts', label: 'Alertas', icon: Bell },
-    { id: 'reports', label: 'Relatórios IA', icon: FileText },
+    { id: 'reports', label: 'Relatórios IA', icon: Sparkles },
+    { id: 'settings', label: 'Configurações', icon: Settings },
   ];
 
   return (
@@ -558,7 +813,9 @@ export default function App() {
               {activeTab === 'dashboard' && <Dashboard />}
               {activeTab === 'import' && <ImportData />}
               {activeTab === 'cid' && <CIDAnalysis />}
-              {activeTab !== 'dashboard' && activeTab !== 'import' && activeTab !== 'cid' && (
+              {activeTab === 'reports' && <AIReports companyData={companyData} apiKey={apiKey} setApiKey={setApiKey} />}
+              {activeTab === 'settings' && <CompanySettings companyData={companyData} setCompanyData={setCompanyData} />}
+              {['actions', 'alerts'].includes(activeTab) && (
                 <div className="flex flex-col items-center justify-center py-20 text-slate-400">
                   <Activity className="w-16 h-16 mb-4 opacity-20" />
                   <p>Módulo em desenvolvimento para o Piloto</p>

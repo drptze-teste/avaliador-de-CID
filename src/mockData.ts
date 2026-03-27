@@ -1,4 +1,11 @@
-import { Attestation, CID, PreventiveAction, Alert } from './types';
+import { Attestation, CID, PreventiveAction, Alert, CompanyData } from './types';
+
+export const MOCK_COMPANY: CompanyData = {
+  name: 'Empresa Piloto S.A.',
+  cnpj: '12.345.678/0001-90',
+  segment: 'Indústria Metalúrgica',
+  totalEmployees: 1200,
+};
 
 export const MOCK_CIDS: CID[] = [
   { code: 'M54.5', description: 'Lombalgia', category: 'Medical' },

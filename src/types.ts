@@ -38,3 +38,10 @@ export interface Alert {
   date: string;
   unit: string;
 }
+
+export interface CompanyData {
+  name: string;
+  cnpj: string;
+  segment: string;
+  totalEmployees: number;
+}
