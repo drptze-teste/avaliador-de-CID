@@ -575,12 +575,22 @@ const CompanySettings = ({ companyData, setCompanyData }: { companyData: Company
 const AIReports = ({ companyData, apiKey, setApiKey }: { companyData: CompanyData, apiKey: string, setApiKey: (key: string) => void }) => {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [report, setReport] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const validateApiKey = (key: string) => {
+    if (!key) return "A chave de API é obrigatória.";
+    if (key.length < 30) return "A chave de API deve ter pelo menos 30 caracteres.";
+    if (!key.startsWith("AIza")) return "Formato de chave inválido. Chaves do Google Cloud geralmente começam com 'AIza'.";
+    return null;
+  };
 
   const generateReport = async () => {
-    if (!apiKey) {
-      alert('Por favor, insira uma chave de API do Gemini para gerar a análise.');
+    const error = validateApiKey(apiKey);
+    if (error) {
+      setValidationError(error);
       return;
     }
+    setValidationError(null);
 
     setIsAnalyzing(true);
     try {
@@ -640,24 +650,40 @@ const AIReports = ({ companyData, apiKey, setApiKey }: { companyData: CompanyDat
           </div>
         </div>
 
-        {!apiKey && (
-          <div className="mb-8 p-4 bg-amber-50 border border-amber-100 rounded-xl flex items-start space-x-3">
-            <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5" />
-            <div className="flex-1">
-              <h4 className="text-sm font-bold text-amber-800">Chave de API Necessária</h4>
-              <p className="text-xs text-amber-700 mt-1 mb-3">
-                Para utilizar a inteligência artificial, você precisa de uma chave de API do Google Gemini.
-              </p>
+        <div className="mb-8 p-4 bg-slate-50 border border-slate-100 rounded-xl flex items-start space-x-3">
+          <div className="p-2 bg-white rounded-lg shadow-sm">
+            <Settings className="w-5 h-5 text-benesse-green" />
+          </div>
+          <div className="flex-1">
+            <h4 className="text-sm font-bold text-slate-800">Configuração da API</h4>
+            <p className="text-xs text-slate-500 mt-1 mb-3">
+              Insira sua chave de API do Google Gemini para habilitar as análises inteligentes.
+            </p>
+            <div className="space-y-1">
               <input 
                 type="password" 
                 value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                className="w-full max-w-md px-3 py-2 text-sm rounded-lg border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-                placeholder="Insira sua chave API aqui..."
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  if (validationError) setValidationError(null);
+                }}
+                className={cn(
+                  "w-full max-w-md px-3 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 transition-all",
+                  validationError 
+                    ? "border-red-300 focus:ring-red-500/20 focus:border-red-500" 
+                    : "border-slate-200 focus:ring-benesse-green/20 focus:border-benesse-green"
+                )}
+                placeholder="AIza..."
               />
+              {validationError && (
+                <p className="text-[10px] font-medium text-red-500 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" />
+                  {validationError}
+                </p>
+              )}
             </div>
           </div>
-        )}
+        </div>
 
         <div className="flex flex-col items-center justify-center py-12 border-2 border-dashed border-slate-100 rounded-2xl bg-slate-50/50">
           <div className="p-4 bg-white rounded-full shadow-sm mb-4">
