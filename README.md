@@ -47,15 +47,25 @@ src/      React (pages/: Client, Campaign, Report, Survey, Admin…)
 tests/    Vitest (shared + API ponta a ponta)
 ```
 
-## Instrumento de avaliação — ponto que exige a psicóloga parceira
+## Instrumentos: escolha e edição pela psicóloga (por cliente)
 
-O motor é **agnóstico ao questionário**: dimensões, itens, polaridade e pontos de corte são dados versionados (Instrumentos → JSON). O instrumento que acompanha o sistema é um **rascunho original (30 itens, 10 dimensões, escala de concordância de 5 pontos)** com **pontos de corte provisórios**; não é validado psicometricamente. Antes de uso em laudos, o(a) psicólogo(a) deve: revisar redação e cobertura frente ao Guia do MTE, definir pontos de corte, e marcar como **validado** (a assinatura de um laudo com instrumento em rascunho exige confirmação explícita de responsabilidade).
+O motor é **agnóstico ao questionário**. Em **Instrumentos** a psicóloga (ou admin) pode:
 
-Alternativas a considerar (pesquisa inicial, a confirmar com a profissional):
+- **Usar um modelo da biblioteca** (vira rascunho próprio, 100% editável): *Benesse (rascunho próprio, 30 itens)*, *HSE-IT (35 itens, 7 dimensões — tradução de trabalho)* e *Em branco*.
+- **Editar tudo no navegador**: nome/descrição, escala de resposta, pontos de corte, dimensões (severidade padrão), itens (texto, dimensão, polaridade risco/protetivo, escala própria por item, ordem), com validação em tempo real.
+- **Importar itens por CSV** (`dimensao;texto;polaridade;escala`, com modelo para baixar) — o caminho para trazer uma versão validada (ex.: COPSOQ III brasileiro, EACT) obtida na fonte/licença oficial.
+- **Duplicar** como nova versão/novo id, **excluir** (se não usado) e **validar** (somente psicólogo(a); qualquer edição remove a validação).
+- **Escolher o instrumento preferencial de cada cliente** (pré-seleciona ao criar avaliações; ainda pode mudar por avaliação).
 
-- **COPSOQ III** — licença permite uso comercial seguindo as diretrizes da rede ([copsoq-network.org](https://copsoq-network.org/guidelines)); há validações brasileiras preliminares (tese USF, 2020; dissertação Lusófona, 2024) que indicam estrutura de 7 fatores, diferente da original. Adaptações devem ser coordenadas com a rede.
-- **HSE Management Standards / HSE-IT (35 itens)** — referência britânica amplamente citada em materiais de consultorias, mas **não encontrei validação brasileira publicada**.
-- **Modelo próprio** — viável (o MTE informa que o uso de questionários não é obrigatório e que a organização define a metodologia), desde que documentado e validado.
+Regras de integridade: um instrumento **usado em avaliação fica congelado** (só duplicando como nova versão), e cada avaliação guarda id+versão, então relatórios antigos continuam reproduzíveis.
+
+**Atenção aos modelos:** nenhum vem validado. O HSE-IT incluído é uma **tradução de trabalho reconstituída sem acesso ao texto oficial** (os hosts da HSE e da rede COPSOQ estavam bloqueados no ambiente de desenvolvimento) e **sem validação transcultural no Brasil**: conferir com a fonte oficial e termos de uso. O **COPSOQ III não foi incluído** (itens não disponíveis para conferência); importe a versão licenciada/validada via CSV. A tela também traz um catálogo de referência (COPSOQ III, JCQ, ERI, EACT/ITRA) **sem itens** e com informações resumidas a confirmar nas fontes.
+
+Pesquisa existente na web (a confirmar pela profissional):
+
+- **COPSOQ III** — a rede informa uso comercial livre seguindo as diretrizes ([copsoq-network.org](https://copsoq-network.org/guidelines)); validações brasileiras preliminares (tese USF, 2020; dissertação Lusófona, 2024) apontam estrutura de 7 fatores.
+- **HSE-IT** — sem validação brasileira publicada encontrada; os parâmetros de comparação da HSE são britânicos.
+- **Modelo próprio** — viável: o MTE informa que o uso de questionários não é obrigatório e que a organização define a metodologia, desde que documentada e validada.
 
 ## Pontos regulatórios em aberto (confirmar com SST/jurídico)
 

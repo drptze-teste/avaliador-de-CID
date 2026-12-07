@@ -23,7 +23,7 @@ export default function ClientPage({ clientId, user, go }: { clientId: number; u
       </div>
       <ErrorBox error={client.error} />
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
-      {tab === 'campaigns' && <Campaigns clientId={clientId} go={go} />}
+      {tab === 'campaigns' && <Campaigns clientId={clientId} go={go} user={user} />}
       {tab === 'groups' && <Groups clientId={clientId} />}
       {tab === 'abs' && <Absenteeism clientId={clientId} user={user} />}
       {tab === 'actions' && <Actions clientId={clientId} />}
@@ -33,7 +33,7 @@ export default function ClientPage({ clientId, user, go }: { clientId: number; u
   );
 }
 
-function Campaigns({ clientId, go }: { clientId: number; go: (h: string) => void }) {
+function Campaigns({ clientId, go, user }: { clientId: number; go: (h: string) => void; user: User }) {
   const list = useLoad(() => get<any[]>(`/api/clients/${clientId}/campaigns`), [clientId]);
   const instruments = useLoad(() => get<any[]>('/api/instruments'), []);
   const groups = useLoad(() => get<any[]>(`/api/clients/${clientId}/groups`), [clientId]);
@@ -41,7 +41,11 @@ function Campaigns({ clientId, go }: { clientId: number; go: (h: string) => void
   const [inst, setInst] = useState('');
   const [min, setMin] = useState(5);
   const act = useAction();
-  const selected = inst || (instruments.data?.[0] ? `${instruments.data[0].id}@${instruments.data[0].version}` : '');
+  const client = useLoad(() => get<any>(`/api/clients/${clientId}`), [clientId]);
+  const preferred: string = client.data?.defaultInstrument ?? '';
+  const selected = inst || preferred || (instruments.data?.[0] ? `${instruments.data[0].id}@${instruments.data[0].version}` : '');
+  const canDecide = user.role !== 'consultant';
+  const setPreferred = async (value: string) => { await act.run(() => patch(`/api/clients/${clientId}/default-instrument`, { instrument: value || null })); client.reload(); };
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,6 +56,19 @@ function Campaigns({ clientId, go }: { clientId: number; go: (h: string) => void
 
   return (
     <div className="space-y-6">
+      {canDecide && (
+        <Panel title="Instrumento preferencial deste cliente" info="Definido pelo responsável técnico. Vem pré-selecionado ao criar uma nova avaliação; ainda é possível escolher outro a cada avaliação.">
+          <div className="flex gap-3 items-end flex-wrap">
+            <Field label="Questionário">
+              <select className={inputCls} value={preferred} onChange={(e) => setPreferred(e.target.value)}>
+                <option value="">(nenhum — escolher a cada avaliação)</option>
+                {instruments.data?.map((i) => <option key={`${i.id}@${i.version}`} value={`${i.id}@${i.version}`}>{i.name} v{i.version} ({i.status === 'validated' ? 'validado' : 'rascunho'})</option>)}
+              </select>
+            </Field>
+            <a className="text-sm text-benesse-blue underline pb-2" href="#/instruments">Gerenciar instrumentos</a>
+          </div>
+        </Panel>
+      )}
       <Panel title="Nova avaliação" info="Cada avaliação congela o instrumento, os grupos e o número de colaboradores usados, para que o relatório seja reproduzível.">
         {!groups.data?.length ? <p className="text-sm text-amber-700">Cadastre ao menos uma unidade/setor na aba "Unidades e setores" antes de criar uma avaliação.</p> : (
           <form onSubmit={create} className="grid md:grid-cols-4 gap-4 items-end">

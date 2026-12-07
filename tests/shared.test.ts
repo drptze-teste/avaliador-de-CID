@@ -165,3 +165,40 @@ describe('métricas', () => {
     expect(alerts.some((a) => a.type === 'incidencia' && /M54\.5/.test(a.message))).toBe(true);
   });
 });
+
+import { TEMPLATES } from '../shared/templates';
+import { itemsFromCsvRows, slugify } from '../shared/instrument';
+
+describe('modelos e importação de itens', () => {
+  it('todos os modelos da biblioteca são instrumentos válidos e nascem como rascunho', () => {
+    for (const t of TEMPLATES) {
+      const r = validateInstrument(t.instrument);
+      expect(r.ok, `${t.id}: ${r.ok ? '' : r.errors.join('; ')}`).toBe(true);
+      expect(t.instrument.status).toBe('draft');
+    }
+  });
+  it('HSE-IT tem 35 itens e 7 dimensões; só "Mudanças" usa escala própria', () => {
+    const hse = TEMPLATES.find((t) => t.id === 'hse-it')!.instrument;
+    expect(hse.items).toHaveLength(35);
+    expect(hse.dimensions).toHaveLength(7);
+    const own = hse.items.filter((i) => i.scaleLabels).map((i) => i.dimension);
+    expect(new Set(own)).toEqual(new Set(['mudancas']));
+  });
+  it('importa itens de CSV criando dimensões e validando polaridade/escala', () => {
+    const rows = parseCsv('dimensao;texto;polaridade;escala\nDemandas;Item A;risco;Nunca|Raramente|Às vezes|Frequentemente|Sempre\nDemandas;Item B;protetivo;\nApoio;Item C;risco;\n');
+    const r = itemsFromCsvRows(rows, [], 5);
+    expect(r.errors).toEqual([]);
+    expect(r.dimensions.map((d) => d.name)).toEqual(['Demandas', 'Apoio']);
+    expect(r.items.map((i) => i.polarity)).toEqual(['risk', 'protective', 'risk']);
+    expect(r.items[0].scaleLabels).toHaveLength(5);
+    const bad = itemsFromCsvRows(parseCsv('dimensao;texto;polaridade;escala\nX;Item;talvez;\nY;Item;risco;a|b\n'), [], 5);
+    expect(bad.errors).toHaveLength(2);
+    expect(itemsFromCsvRows(parseCsv('a;b\n1;2\n'), [], 5).errors[0]).toMatch(/Cabeçalho/);
+  });
+  it('reaproveita dimensões existentes pelo nome e gera ids únicos', () => {
+    const existing = [{ id: 'demandas', name: 'Demandas', description: '', defaultSeverity: 3 }];
+    const r = itemsFromCsvRows(parseCsv('dimensao;texto;polaridade\nDemandas;X;risco\nDemandas 2;Y;risco\n'), existing, 5);
+    expect(r.dimensions.map((d) => d.id)).toEqual(['demandas_2']);
+    expect(slugify('Gestão de Mudanças!')).toBe('gestao_de_mudancas');
+  });
+});

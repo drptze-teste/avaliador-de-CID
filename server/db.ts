@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS clients (
   cnpj TEXT NOT NULL DEFAULT '',
   segment TEXT NOT NULL DEFAULT '',
   total_employees INTEGER NOT NULL DEFAULT 0,
+  default_instrument TEXT,       -- 'id@versao' preferido para este cliente (definido pelo responsável técnico)
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS groups (
@@ -164,6 +165,9 @@ export function openDb(file: string): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  // Migração para bancos criados antes da coluna default_instrument.
+  const cols = (db.prepare('PRAGMA table_info(clients)').all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes('default_instrument')) db.exec('ALTER TABLE clients ADD COLUMN default_instrument TEXT');
   const has = db.prepare('SELECT 1 FROM instruments WHERE id = ? AND version = ?').get(DEFAULT_INSTRUMENT.id, DEFAULT_INSTRUMENT.version);
   if (!has) {
     db.prepare('INSERT INTO instruments (id, version, name, status, definition) VALUES (?,?,?,?,?)').run(

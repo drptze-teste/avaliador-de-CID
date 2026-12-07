@@ -1,63 +1,6 @@
 import React, { useState } from 'react';
-import { BadgeCheck } from 'lucide-react';
 import { fmtDate, get, patch, post, ROLE_LABEL, type Role, type User } from '../api';
 import { Button, Empty, ErrorBox, Field, inputCls, Panel, Tag, useAction, useLoad } from '../ui';
-
-export function Instruments({ user }: { user: User }) {
-  const list = useLoad(() => get<any[]>('/api/instruments'), []);
-  const [view, setView] = useState<any>(null);
-  const [json, setJson] = useState('');
-  const act = useAction();
-  const canEdit = user.role !== 'consultant';
-
-  const open = async (i: any) => setView(await act.run(() => get(`/api/instruments/${i.id}/${i.version}`)));
-  const validate = async (i: any) => {
-    if (!confirm(`Validar "${i.name}" v${i.version}? Você atesta que o instrumento foi revisado e é adequado para uso em laudos.`)) return;
-    if (await act.run(() => post(`/api/instruments/${i.id}/${i.version}/validate`))) { list.reload(); setView(null); }
-  };
-  const importJson = async () => {
-    let parsed: unknown;
-    try { parsed = JSON.parse(json); } catch { act.setError('JSON inválido.'); return; }
-    if (await act.run(() => post('/api/instruments', parsed))) { setJson(''); list.reload(); }
-  };
-  const template = async () => { const d = await get('/api/instruments/benesse-psicossocial/0.1.0'); setJson(JSON.stringify({ ...d, version: '0.2.0', status: 'draft', validatedBy: undefined }, null, 2)); };
-
-  return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-800">Instrumentos de avaliação</h1>
-      <p className="text-sm text-slate-500 max-w-3xl">O sistema é independente do questionário: dimensões, itens, polaridade e pontos de corte vêm de uma definição versionada. Cada avaliação congela a versão usada. A validação é feita pelo(a) psicólogo(a) responsável.</p>
-      <ErrorBox error={act.error} />
-      <Panel title="Instrumentos cadastrados">
-        {!list.data?.length ? <Empty>Nenhum.</Empty> : (
-          <table className="w-full text-sm"><thead><tr className="text-left text-slate-400 border-b"><th className="pb-2">Nome</th><th>Versão</th><th>Status</th><th /></tr></thead>
-            <tbody className="divide-y divide-slate-50">{list.data.map((i) => (
-              <tr key={`${i.id}@${i.version}`}><td className="py-2">{i.name}</td><td>{i.version}</td>
-                <td>{i.status === 'validated' ? <Tag tone="green">Validado</Tag> : <Tag tone="amber">Rascunho</Tag>}</td>
-                <td className="text-right space-x-2"><Button variant="ghost" onClick={() => open(i)}>Ver itens</Button>
-                  {user.role === 'psychologist' && i.status !== 'validated' && <Button variant="outline" onClick={() => validate(i)}><BadgeCheck className="w-4 h-4 inline mr-1" />Validar</Button>}</td></tr>))}</tbody></table>
-        )}
-      </Panel>
-      {view && (
-        <Panel title={`${view.name} v${view.version}`} actions={<Button variant="ghost" onClick={() => setView(null)}>Fechar</Button>}>
-          <p className="text-sm text-slate-600 mb-3">{view.description}{view.validatedBy ? ` Validado por ${view.validatedBy}.` : ''}</p>
-          <p className="text-xs text-slate-500 mb-3">Escala: {view.scaleLabels.join(' · ')}. Cortes: moderado ≥ {view.cutoffs.moderate}, alto ≥ {view.cutoffs.high}, crítico ≥ {view.cutoffs.critical}, exposto ≥ {view.cutoffs.exposed}.</p>
-          {view.dimensions.map((d: any) => (
-            <div key={d.id} className="mb-4"><div className="font-semibold text-slate-800 text-sm">{d.name} <span className="text-xs text-slate-400 font-normal">(severidade padrão {d.defaultSeverity})</span></div>
-              <ul className="text-sm text-slate-600 list-disc pl-5">{view.items.filter((it: any) => it.dimension === d.id).map((it: any) => <li key={it.id}>{it.text} <span className="text-xs text-slate-400">[{it.polarity === 'risk' ? 'concordar = mais risco' : 'concordar = menos risco'}]</span></li>)}</ul></div>))}
-        </Panel>
-      )}
-      {canEdit && (
-        <Panel title="Cadastrar nova versão / novo instrumento (JSON)" info="Use o modelo como ponto de partida. Toda nova versão entra como rascunho até a validação do(a) psicólogo(a).">
-          <div className="space-y-3">
-            <Button variant="outline" onClick={template}>Carregar modelo atual</Button>
-            <textarea className={`${inputCls} font-mono text-xs`} rows={10} value={json} onChange={(e) => setJson(e.target.value)} placeholder='{ "id": "...", "name": "...", "version": "...", "dimensions": [...], "items": [...] }' />
-            <Button onClick={importJson} disabled={act.busy || !json.trim()}>Cadastrar</Button>
-          </div>
-        </Panel>
-      )}
-    </div>
-  );
-}
 
 export function UsersAdmin({ me }: { me: User }) {
   const list = useLoad(() => get<any[]>('/api/users'), []);

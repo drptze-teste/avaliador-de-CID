@@ -3,7 +3,7 @@ import { CheckCircle2, ShieldCheck } from 'lucide-react';
 import { get, post } from '../api';
 import { Button, ErrorBox, cn } from '../ui';
 
-interface SurveyInfo { company: string; title: string; group: string; scaleLabels: string[]; items: { id: string; text: string }[] }
+interface SurveyInfo { company: string; title: string; group: string; scaleLabels: string[]; items: { id: string; text: string; scaleLabels?: string[] }[] }
 
 export default function Survey() {
   const initial = new URLSearchParams(window.location.search).get('c') ?? '';
@@ -73,8 +73,8 @@ export default function Survey() {
       {info.items.map((it, idx) => (
         <div key={it.id} role="radiogroup" aria-labelledby={`q-${it.id}`} className="bg-white p-5 rounded-2xl border border-slate-100 card-shadow">
           <p id={`q-${it.id}`} className="text-sm font-medium text-slate-800 mb-3"><span className="text-slate-400 mr-2">{idx + 1}.</span>{it.text}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-            {info.scaleLabels.map((label, i) => {
+          <div className="grid grid-cols-1 gap-2 sm:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]" style={{ ['--n' as string]: (it.scaleLabels ?? info.scaleLabels).length }}>
+            {(it.scaleLabels ?? info.scaleLabels).map((label, i) => {
               const v = i + 1;
               const sel = answers[it.id] === v;
               return (

@@ -21,6 +21,8 @@ export interface Item {
    * 'protective': concordar mais = menos risco (ex.: "Recebo apoio da chefia").
    */
   polarity: Polarity;
+  /** Escala própria do item (mesmo nº de pontos do instrumento). Ex.: frequência vs. concordância. */
+  scaleLabels?: string[];
 }
 
 export interface Cutoffs {
@@ -63,6 +65,8 @@ export function validateInstrument(raw: unknown): { ok: true; instrument: Instru
   for (const f of ['id', 'name', 'version', 'description'] as const) {
     if (typeof i[f] !== 'string' || !(i[f] as string).trim()) errors.push(`Campo "${f}" obrigatório.`);
   }
+  if (typeof i.id === 'string' && !/^[a-z0-9][a-z0-9-]{2,59}$/.test(i.id)) errors.push('id deve ter 3-60 caracteres: letras minúsculas, números e hífen.');
+  if (typeof i.version === 'string' && !/^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$/.test(i.version)) errors.push('version inválida (use algo como 1.0.0).');
   if (i.status !== 'draft' && i.status !== 'validated') errors.push('status deve ser "draft" ou "validated".');
   if (!Array.isArray(i.scaleLabels) || i.scaleLabels.length < 3) errors.push('scaleLabels precisa de ao menos 3 rótulos.');
   const c = i.cutoffs;
@@ -90,9 +94,10 @@ export function validateInstrument(raw: unknown): { ok: true; instrument: Instru
       itemIds.add(it.id);
       if (!dimIds.has(it.dimension)) errors.push(`Item "${it.id}" referencia dimensão inexistente "${it.dimension}".`);
       if (it.polarity !== 'risk' && it.polarity !== 'protective') errors.push(`Item "${it.id}" com polarity inválida.`);
+      if (it.scaleLabels && it.scaleLabels.length !== (i.scaleLabels?.length ?? 0)) errors.push(`Item "${it.id}": a escala própria deve ter o mesmo nº de pontos da escala do instrumento.`);
     }
     for (const d of i.dimensions ?? []) {
-      if (!i.items.some((it) => it.dimension === d.id)) errors.push(`Dimensão "${d.id}" não tem itens.`);
+      if (!i.items.some((it) => it.dimension === d.id)) errors.push(`A dimensão "${d.name}" ainda não tem itens: adicione itens ou remova a dimensão.`);
     }
   }
   return errors.length ? { ok: false, errors } : { ok: true, instrument: i as Instrument };
@@ -162,3 +167,53 @@ export const DEFAULT_INSTRUMENT: Instrument = {
     R('equ3', 'equilibrio', 'Tenho dificuldade de prever meus horários com antecedência.'),
   ],
 };
+
+/** Gera um id curto e legível a partir de um texto (sem acentos). */
+export function slugify(text: string, fallback = 'item'): string {
+  const s = text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24);
+  return s || fallback;
+}
+
+export interface ItemsCsvResult {
+  dimensions: Dimension[];
+  items: Item[];
+  errors: string[];
+}
+
+/**
+ * Converte um CSV (dimensao;texto;polaridade;escala?) em dimensões e itens.
+ * Dimensões novas recebem severidade padrão 3 (editável). Polaridade: risco|protetivo.
+ */
+export function itemsFromCsvRows(rows: string[][], existingDimensions: Dimension[] = [], scaleLength = 5): ItemsCsvResult {
+  const errors: string[] = [];
+  const dimensions: Dimension[] = [];
+  const items: Item[] = [];
+  if (rows.length < 2) return { dimensions, items, errors: ['Arquivo sem linhas de itens.'] };
+  const norm = (h: string) => h.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const head = rows[0].map(norm);
+  const iDim = head.indexOf('dimensao'); const iTxt = head.indexOf('texto'); const iPol = head.indexOf('polaridade'); const iScale = head.indexOf('escala');
+  if (iDim < 0 || iTxt < 0 || iPol < 0) return { dimensions, items, errors: ['Cabeçalho esperado: dimensao;texto;polaridade;escala (escala é opcional).'] };
+  const byName = new Map<string, Dimension>();
+  for (const d of existingDimensions) byName.set(norm(d.name), d);
+  const usedDim = new Set(existingDimensions.map((d) => d.id));
+  rows.slice(1).forEach((row, idx) => {
+    const line = idx + 2;
+    const dn = (row[iDim] ?? '').trim(); const text = (row[iTxt] ?? '').trim(); const pol = norm(row[iPol] ?? '');
+    if (!dn || !text) { errors.push(`Linha ${line}: dimensão e texto são obrigatórios.`); return; }
+    const polarity = ['risco', 'risk', 'r'].includes(pol) ? 'risk' : ['protetivo', 'protective', 'p', 'protetor'].includes(pol) ? 'protective' : null;
+    if (!polarity) { errors.push(`Linha ${line}: polaridade deve ser "risco" ou "protetivo".`); return; }
+    let d = byName.get(norm(dn));
+    if (!d) {
+      let id = slugify(dn, 'dim'); let n = 2;
+      while (usedDim.has(id)) id = `${slugify(dn, 'dim')}_${n++}`;
+      usedDim.add(id);
+      d = { id, name: dn, description: '', defaultSeverity: 3 };
+      byName.set(norm(dn), d); dimensions.push(d);
+    }
+    const scaleRaw = iScale >= 0 ? (row[iScale] ?? '').trim() : '';
+    const scaleLabels = scaleRaw ? scaleRaw.split('|').map((x) => x.trim()) : undefined;
+    if (scaleLabels && scaleLabels.length !== scaleLength) { errors.push(`Linha ${line}: a escala precisa ter ${scaleLength} rótulos separados por "|".`); return; }
+    items.push({ id: '', dimension: d.id, text, polarity, ...(scaleLabels ? { scaleLabels } : {}) });
+  });
+  return { dimensions, items, errors };
+}

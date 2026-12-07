@@ -209,3 +209,91 @@ describe('fluxo NR-1 completo', () => {
     expect(list.find((i: any) => i.version === '9.9.9').status).toBe('validated');
   });
 });
+
+describe('biblioteca e edição de instrumentos', () => {
+  const cons = new Client();
+  const psi = new Client();
+
+  it('lista modelos e referências; consultor não cria instrumentos', async () => {
+    await cons.login('cons@t.com', 'senha-cons-1234');
+    await psi.login('psi@t.com', 'senha-psi-12345');
+    const t = (await cons.req('GET', '/api/instrument-templates')).body;
+    const hse = t.templates.find((x: any) => x.id === 'hse-it');
+    expect(hse.items).toBe(35);
+    expect(hse.dimensions).toBe(7);
+    expect(t.references.length).toBeGreaterThan(0);
+    expect((await cons.req('POST', '/api/instruments/from-template', { templateId: 'hse-it', id: 'hse-a', name: 'HSE A', version: '1.0.0' })).status).toBe(403);
+  });
+
+  it('cria a partir de modelo, edita (perde validação), duplica e exclui', async () => {
+    const c = await psi.req('POST', '/api/instruments/from-template', { templateId: 'hse-it', id: 'hse-cliente-a', name: 'HSE para o Cliente A', version: '1.0.0' });
+    expect(c.status).toBe(201);
+    expect((await psi.req('POST', '/api/instruments/from-template', { templateId: 'hse-it', id: 'hse-cliente-a', name: 'Duplicado', version: '1.0.0' })).status).toBe(409);
+    expect((await psi.req('POST', '/api/instruments/from-template', { templateId: 'hse-it', id: 'Id Inválido!', name: 'Nome válido', version: '1.0.0' })).status).toBe(400);
+
+    expect((await psi.req('POST', '/api/instruments/hse-cliente-a/1.0.0/validate', {})).status).toBe(200);
+    const def = (await psi.req('GET', '/api/instruments/hse-cliente-a/1.0.0')).body;
+    expect(def.status).toBe('validated');
+
+    def.items[0].text = 'Texto ajustado pela psicóloga.';
+    def.cutoffs = { moderate: 40, high: 60, critical: 80, exposed: 60 };
+    expect((await psi.req('PUT', '/api/instruments/hse-cliente-a/1.0.0', def)).status).toBe(200);
+    const after = (await psi.req('GET', '/api/instruments/hse-cliente-a/1.0.0')).body;
+    expect(after.items[0].text).toBe('Texto ajustado pela psicóloga.');
+    expect(after.status).toBe('draft'); // edição remove a validação anterior
+    expect(after.validatedBy).toBeUndefined();
+
+    // validações do editor: item com dimensão inexistente e escala própria com tamanho errado
+    const broken = { ...after, items: [{ ...after.items[0], dimension: 'nao_existe' }] };
+    expect((await psi.req('PUT', '/api/instruments/hse-cliente-a/1.0.0', broken)).status).toBe(400);
+    const badScale = { ...after, items: [{ ...after.items[0], scaleLabels: ['a', 'b'] }, ...after.items.slice(1)] };
+    expect((await psi.req('PUT', '/api/instruments/hse-cliente-a/1.0.0', badScale)).status).toBe(400);
+    expect((await cons.req('PUT', '/api/instruments/hse-cliente-a/1.0.0', after)).status).toBe(403);
+
+    const clone = await psi.req('POST', '/api/instruments/hse-cliente-a/1.0.0/clone', { version: '1.1.0' });
+    expect(clone.status).toBe(201);
+    expect((await psi.req('POST', '/api/instruments/hse-cliente-a/1.0.0/clone', { version: '1.1.0' })).status).toBe(409);
+    const list = (await cons.req('GET', '/api/instruments')).body;
+    expect(list.find((i: any) => i.id === 'hse-cliente-a' && i.version === '1.1.0').editable).toBe(true);
+
+    expect((await psi.req('DELETE', '/api/instruments/hse-cliente-a/1.1.0')).status).toBe(200);
+    expect((await psi.req('GET', '/api/instruments/hse-cliente-a/1.1.0')).status).toBe(404);
+  });
+
+  it('instrumento usado em avaliação não pode ser editado nem excluído; só duplicado', async () => {
+    // benesse-psicossocial@0.1.0 foi usado nas avaliações do fluxo anterior
+    const def = (await psi.req('GET', '/api/instruments/benesse-psicossocial/0.1.0')).body;
+    expect((await psi.req('PUT', '/api/instruments/benesse-psicossocial/0.1.0', def)).status).toBe(409);
+    expect((await psi.req('DELETE', '/api/instruments/benesse-psicossocial/0.1.0')).status).toBe(409);
+    expect((await psi.req('POST', '/api/instruments/benesse-psicossocial/0.1.0/clone', { version: '0.2.0' })).status).toBe(201);
+  });
+
+  it('instrumento preferencial por cliente e pesquisa com escala própria por item (HSE)', async () => {
+    const clientId = (await cons.req('POST', '/api/clients', { name: 'Cliente HSE', totalEmployees: 10 })).body.id;
+    const g = (await cons.req('POST', `/api/clients/${clientId}/groups`, { unit: 'U', sector: 'S', headcount: 10 })).body.id;
+    expect((await cons.req('PATCH', `/api/clients/${clientId}/default-instrument`, { instrument: 'hse-cliente-a@1.0.0' })).status).toBe(403); // só responsável técnico
+    expect((await psi.req('PATCH', `/api/clients/${clientId}/default-instrument`, { instrument: 'nao@existe' })).status).toBe(404);
+    expect((await psi.req('PATCH', `/api/clients/${clientId}/default-instrument`, { instrument: 'hse-cliente-a@1.0.0' })).status).toBe(200);
+    expect((await cons.req('GET', `/api/clients/${clientId}`)).body.defaultInstrument).toBe('hse-cliente-a@1.0.0');
+
+    const camp = (await cons.req('POST', `/api/clients/${clientId}/campaigns`, { name: 'HSE 2026', instrumentId: 'hse-cliente-a', instrumentVersion: '1.0.0' })).body.id;
+    await cons.req('PATCH', `/api/campaigns/${camp}`, { status: 'open' });
+    const codes = (await cons.req('POST', `/api/campaigns/${camp}/codes`, { groupId: g, count: 6 })).body.codes as string[];
+    const anon = new Client();
+    const info = (await anon.req('GET', `/api/public/survey/${codes[0]}`)).body;
+    expect(info.items).toHaveLength(35);
+    expect(info.items.find((i: any) => i.id === 'mud1').scaleLabels[0]).toBe('Discordo totalmente');
+    expect(info.items.find((i: any) => i.id === 'dem1').scaleLabels).toBeUndefined();
+    const inst = (await psi.req('GET', '/api/instruments/hse-cliente-a/1.0.0')).body;
+    for (const code of codes.slice(0, 5)) {
+      const answers = Object.fromEntries(inst.items.map((i: any) => [i.id, i.polarity === 'risk' ? 5 : 1]));
+      expect((await anon.req('POST', `/api/public/survey/${code}`, { answers })).status).toBe(201);
+    }
+    const res = (await cons.req('GET', `/api/campaigns/${camp}/results`)).body;
+    expect(res.total.suppressed).toBe(false);
+    expect(res.total.dimensions).toHaveLength(7);
+    expect(res.total.dimensions.every((d: any) => d.score === 100 && d.band === 'critico')).toBe(true);
+    // excluir o instrumento preferido limpa a preferência (se não usado) — este está em uso, então não exclui
+    expect((await psi.req('DELETE', '/api/instruments/hse-cliente-a/1.0.0')).status).toBe(409);
+  });
+});

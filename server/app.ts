@@ -9,6 +9,7 @@ import {
 } from './auth';
 import { buildSummaryPrompt, type GenText } from './ai';
 import { validateInstrument, type Instrument } from '../shared/instrument';
+import { REFERENCE_CATALOG, TEMPLATES } from '../shared/templates';
 import { aggregate, suggestProbability, validateAnswers, classify, BAND_LABEL, type Respondent } from '../shared/scoring';
 import { LEVEL_LABEL, riskLevel, riskScore } from '../shared/risk';
 import { parseAttestationsCsv } from '../shared/csv';
@@ -209,8 +210,88 @@ export function createApp(opts: AppOptions) {
   }));
 
   // ---------- INSTRUMENTOS ----------
-  app.get('/api/instruments', requireAuth, (_req, res) =>
-    res.json(db.prepare('SELECT id, version, name, status FROM instruments ORDER BY created_at DESC').all()));
+  app.get('/api/instruments', requireAuth, (_req, res) => {
+    const rows = db.prepare(
+      `SELECT i.id, i.version, i.name, i.status,
+              (SELECT COUNT(*) FROM campaigns c WHERE c.instrument_id = i.id AND c.instrument_version = i.version) AS usedBy
+       FROM instruments i ORDER BY i.created_at DESC, i.rowid DESC`,
+    ).all() as any[];
+    res.json(rows.map((r) => ({ ...r, editable: r.usedBy === 0 })));
+  });
+
+  app.get('/api/instrument-templates', requireAuth, (_req, res) =>
+    res.json({
+      templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, summary: t.summary, notes: t.notes, items: t.instrument.items.length, dimensions: t.instrument.dimensions.length })),
+      references: REFERENCE_CATALOG,
+    }));
+
+  const instrumentUsage = (id: string, version: string) =>
+    (db.prepare('SELECT COUNT(*) n FROM campaigns WHERE instrument_id = ? AND instrument_version = ?').get(id, version) as any).n as number;
+  const instrumentExists = (id: string, version: string) => !!db.prepare('SELECT 1 FROM instruments WHERE id=? AND version=?').get(id, version);
+  const saveNewInstrument = (ins: Instrument) =>
+    db.prepare('INSERT INTO instruments (id, version, name, status, definition) VALUES (?,?,?,?,?)').run(ins.id, ins.version, ins.name, 'draft', JSON.stringify(ins));
+
+  // Cria um rascunho editável a partir de um modelo da biblioteca.
+  app.post('/api/instruments/from-template', requireRole('admin', 'psychologist'), wrap((req, res) => {
+    const b = z.object({ templateId: z.string(), id: z.string(), name: z.string().trim().min(2).max(120), version: z.string().default('0.1.0') }).parse(req.body);
+    const t = TEMPLATES.find((x) => x.id === b.templateId);
+    if (!t) throw notFound('Modelo');
+    const v = validateInstrument({ ...structuredClone(t.instrument), id: b.id, name: b.name, version: b.version, status: 'draft', validatedBy: undefined });
+    if (!v.ok) throw bad(v.errors.join(' '));
+    if (instrumentExists(b.id, b.version)) throw conflict('Já existe um instrumento com este id e versão.');
+    saveNewInstrument(v.instrument);
+    audit(req, 'create_from_template', 'instrument', `${b.id}@${b.version}`, { template: b.templateId });
+    res.status(201).json({ id: b.id, version: b.version });
+  }));
+
+  // Duplica um instrumento (nova versão do mesmo id, ou novo id), sempre como rascunho.
+  app.post('/api/instruments/:id/:version/clone', requireRole('admin', 'psychologist'), wrap((req, res) => {
+    const src = getInstrument(req.params.id, req.params.version);
+    const b = z.object({ id: z.string().optional(), version: z.string(), name: z.string().trim().min(2).max(120).optional() }).parse(req.body);
+    const newId = b.id ?? src.id;
+    const copy = { ...structuredClone(src), id: newId, version: b.version, name: b.name ?? (newId === src.id ? src.name : `${src.name} (cópia)`), status: 'draft' as const, validatedBy: undefined };
+    const v = validateInstrument(copy);
+    if (!v.ok) throw bad(v.errors.join(' '));
+    if (instrumentExists(newId, b.version)) throw conflict('Já existe um instrumento com este id e versão.');
+    saveNewInstrument(v.instrument);
+    audit(req, 'clone', 'instrument', `${newId}@${b.version}`, { from: `${src.id}@${src.version}` });
+    res.status(201).json({ id: newId, version: b.version });
+  }));
+
+  // Edita um instrumento AINDA NÃO usado em avaliação. Qualquer edição remove a validação anterior.
+  app.put('/api/instruments/:id/:version', requireRole('admin', 'psychologist'), wrap((req, res) => {
+    const { id, version } = req.params;
+    getInstrument(id, version);
+    if (instrumentUsage(id, version) > 0) throw conflict('Este instrumento já foi usado em avaliação e não pode ser alterado. Duplique-o como nova versão.');
+    const v = validateInstrument({ ...req.body, id, version, status: 'draft', validatedBy: undefined });
+    if (!v.ok) throw bad(v.errors.join(' '));
+    db.prepare('UPDATE instruments SET name=?, status=?, definition=? WHERE id=? AND version=?').run(v.instrument.name, 'draft', JSON.stringify(v.instrument), id, version);
+    audit(req, 'update', 'instrument', `${id}@${version}`);
+    res.json({ ok: true });
+  }));
+
+  app.delete('/api/instruments/:id/:version', requireRole('admin', 'psychologist'), wrap((req, res) => {
+    const { id, version } = req.params;
+    getInstrument(id, version);
+    if (instrumentUsage(id, version) > 0) throw conflict('Instrumento usado em avaliação não pode ser excluído.');
+    db.prepare('DELETE FROM instruments WHERE id=? AND version=?').run(id, version);
+    db.prepare('UPDATE clients SET default_instrument = NULL WHERE default_instrument = ?').run(`${id}@${version}`);
+    audit(req, 'delete', 'instrument', `${id}@${version}`);
+    res.json({ ok: true });
+  }));
+
+  // Instrumento preferencial por cliente (decisão do responsável técnico).
+  app.patch('/api/clients/:id/default-instrument', requireRole('admin', 'psychologist'), wrap((req, res) => {
+    const clientId = intParam(req.params.id); getClient(clientId);
+    const b = z.object({ instrument: z.string().nullable() }).parse(req.body);
+    if (b.instrument) {
+      const [iid, ver] = b.instrument.split('@');
+      if (!iid || !ver || !instrumentExists(iid, ver)) throw notFound('Instrumento');
+    }
+    db.prepare('UPDATE clients SET default_instrument = ? WHERE id = ?').run(b.instrument, clientId);
+    audit(req, 'set_default_instrument', 'client', clientId, { instrument: b.instrument });
+    res.json({ ok: true });
+  }));
 
   app.get('/api/instruments/:id/:version', requireAuth, wrap((req, res) => {
     res.json(getInstrument(req.params.id, req.params.version));
@@ -240,7 +321,7 @@ export function createApp(opts: AppOptions) {
     name: z.string().trim().min(2), cnpj: z.string().trim().max(24).default(''),
     segment: z.string().trim().max(80).default(''), totalEmployees: z.number().int().min(0).default(0),
   });
-  const mapClient = (c: any) => ({ id: c.id, name: c.name, cnpj: c.cnpj, segment: c.segment, totalEmployees: c.total_employees });
+  const mapClient = (c: any) => ({ id: c.id, name: c.name, cnpj: c.cnpj, segment: c.segment, totalEmployees: c.total_employees, defaultInstrument: c.default_instrument ?? null });
 
   app.get('/api/clients', requireAuth, (_req, res) =>
     res.json((db.prepare('SELECT * FROM clients ORDER BY name').all() as any[]).map(mapClient)));
@@ -413,7 +494,7 @@ export function createApp(opts: AppOptions) {
     const client = getClient(campaign.client_id);
     res.json({
       company: client.name, title: campaign.name, group: groupLabel(g), scaleLabels: ins.scaleLabels,
-      items: ins.items.map((i) => ({ id: i.id, text: i.text })),
+      items: ins.items.map((i) => ({ id: i.id, text: i.text, ...(i.scaleLabels ? { scaleLabels: i.scaleLabels } : {}) })),
     });
   }));
 

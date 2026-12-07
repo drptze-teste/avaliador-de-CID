@@ -6,7 +6,8 @@ import Login from './pages/Login';
 import Clients from './pages/Clients';
 import ClientPage from './pages/Client';
 import CampaignPage from './pages/Campaign';
-import { Account, AuditLog, Instruments, UsersAdmin } from './pages/Admin';
+import { Account, AuditLog, UsersAdmin } from './pages/Admin';
+import Instruments from './pages/Instruments';
 
 function useHash() {
   const [h, setH] = useState(window.location.hash || '#/clients');
