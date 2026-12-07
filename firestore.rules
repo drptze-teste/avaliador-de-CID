@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Dados de saúde ocupacional: NENHUM acesso direto do navegador.
+    // Toda leitura e escrita passa pelo servidor (Admin SDK ignora estas regras)
+    // para manter anonimato, k-anonimato e auditoria.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
