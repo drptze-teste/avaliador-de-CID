@@ -4,7 +4,7 @@
   --color-benesse-green: #8CC63F;
   --color-benesse-blue: #2E3192;
   --color-benesse-gray: #4D4D4D;
-  
+
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -16,4 +16,14 @@
 
 .card-shadow {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+}
+
+/* Impressão / PDF: só o conteúdo, sem menu nem controles. */
+@media print {
+  .no-print, aside { display: none !important; }
+  html, body, #root, main, .scroll-area { height: auto !important; overflow: visible !important; background: #fff !important; }
+  .print-color { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table, tr { break-inside: avoid; }
+  .report { box-shadow: none !important; }
+  @page { margin: 14mm; }
 }

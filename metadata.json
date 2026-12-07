@@ -1,5 +1,5 @@
 {
-  "name": "Benesse Health Monitor",
-  "description": "Plataforma de monitoramento preventivo de CID, absenteísmo e efetividade de ações de saúde ocupacional.",
+  "name": "Benesse NR-1",
+  "description": "Plataforma de avaliação de fatores de riscos psicossociais (NR-1): pesquisa anônima, inventário de riscos, plano de ação e laudo assinado, com indicadores de absenteísmo/CID como apoio.",
   "requestFramePermissions": []
 }
